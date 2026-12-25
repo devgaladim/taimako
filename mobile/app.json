@@ -1,0 +1,42 @@
+{
+  "expo": {
+    "name": "Taimako",
+    "slug": "taimako",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "splash": {
+      "image": "./assets/splash.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#059669"
+    },
+    "assetBundlePatterns": [
+      "**/*"
+    ],
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "ne.taimako.app"
+    },
+    "android": {
+      "package": "ne.taimako.app",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#059669"
+      }
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single",
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Taimako accède à vos photos pour illustrer votre cagnotte."
+        }
+      ]
+    ],
+    "icon": "./assets/icon.png"
+  }
+}

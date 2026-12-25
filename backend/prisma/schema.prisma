@@ -1,0 +1,230 @@
+// Prisma schema — Taimako
+// Généré depuis les modèles Django équivalents (users, campaigns, donations, payouts, notifications).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// ---------- Users + KYC ----------
+model User {
+  id           String   @id @default(cuid())
+  phone        String   @unique                  // E.164 (+227...)
+  fullName     String?  @map("full_name")
+  passwordHash String   @map("password_hash")
+  isVerified   Boolean  @default(false) @map("is_verified")  // KYC approuvé
+  isStaff      Boolean  @default(false) @map("is_staff")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  campaigns         Campaign[]
+  donations         Donation[]
+  payoutsRequested  Payout[]         @relation("PayoutRequester")
+  updatesAuthored   CampaignUpdate[]
+  kyc               KYCDocument?
+
+  @@map("users")
+}
+
+enum KYCStatus {
+  pending
+  approved
+  rejected
+}
+
+enum IDType {
+  cni
+  passport
+  driver
+}
+
+model KYCDocument {
+  id             String    @id @default(cuid())
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId         String    @unique @map("user_id")
+  idType         IDType    @map("id_type")
+  idNumber       String    @map("id_number")
+  idFrontUrl     String    @map("id_front_url")
+  idBackUrl      String?   @map("id_back_url")
+  selfieUrl      String    @map("selfie_url")
+  status         KYCStatus @default(pending)
+  reviewerNotes  String    @default("") @map("reviewer_notes")
+  submittedAt    DateTime  @default(now()) @map("submitted_at")
+  reviewedAt     DateTime? @map("reviewed_at")
+
+  @@map("kyc_documents")
+}
+
+// ---------- Campaigns ----------
+enum CampaignStatus {
+  draft
+  active
+  paused
+  closed
+}
+
+model Category {
+  id        Int        @id @default(autoincrement())
+  name      String     @unique
+  slug      String     @unique
+  campaigns Campaign[]
+
+  @@map("categories")
+}
+
+model Campaign {
+  id                Int             @id @default(autoincrement())
+  shortId           String          @unique @map("short_id") // ex: gf7fvs0d
+  owner             User            @relation(fields: [ownerId], references: [id])
+  ownerId           String          @map("owner_id")
+  category          Category?       @relation(fields: [categoryId], references: [id])
+  categoryId        Int?            @map("category_id")
+
+  title             String
+  description       String
+  coverUrl          String?         @map("cover_url")
+
+  goalAmount        Int             @map("goal_amount")     // XOF entiers
+  currency          String          @default("XOF")
+  collectedAmount   Int             @default(0) @map("collected_amount")
+  donorsCount       Int             @default(0) @map("donors_count")
+
+  beneficiaryName   String          @map("beneficiary_name")
+  beneficiaryPhone  String          @default("") @map("beneficiary_phone")
+
+  status            CampaignStatus  @default(active)
+  endsAt            DateTime?       @map("ends_at")
+
+  createdAt         DateTime        @default(now()) @map("created_at")
+  updatedAt         DateTime        @updatedAt @map("updated_at")
+
+  donations         Donation[]
+  payouts           Payout[]
+  updates           CampaignUpdate[]
+
+  @@index([status, createdAt])
+  @@map("campaigns")
+}
+
+model CampaignUpdate {
+  id         Int      @id @default(autoincrement())
+  campaign   Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  campaignId Int      @map("campaign_id")
+  author     User     @relation(fields: [authorId], references: [id])
+  authorId   String   @map("author_id")
+  title      String
+  body       String
+  imageUrl   String?  @map("image_url")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@index([campaignId, createdAt])
+  @@map("campaign_updates")
+}
+
+// ---------- Donations ----------
+enum DonationStatus {
+  pending
+  processing
+  success
+  failed
+  refunded
+}
+
+model Donation {
+  id            String          @id @default(cuid())
+  campaign      Campaign        @relation(fields: [campaignId], references: [id])
+  campaignId    Int             @map("campaign_id")
+  donor         User?           @relation(fields: [donorId], references: [id])
+  donorId       String?         @map("donor_id")
+
+  donorName     String          @default("") @map("donor_name")
+  donorPhone    String          @map("donor_phone")
+  isAnonymous   Boolean         @default(false) @map("is_anonymous")
+  message       String          @default("")
+
+  amount        Int
+  tipAmount     Int             @default(0) @map("tip_amount")
+  currency      String          @default("XOF")
+
+  providerCode  String          @map("provider_code")
+  providerRef   String          @default("") @map("provider_ref")
+  status        DonationStatus  @default(pending)
+
+  createdAt     DateTime        @default(now()) @map("created_at")
+  updatedAt     DateTime        @updatedAt @map("updated_at")
+
+  @@index([campaignId, status])
+  @@map("donations")
+}
+
+// ---------- Payouts ----------
+enum PayoutStatus {
+  pending
+  processing
+  success
+  failed
+  cancelled
+}
+
+model Payout {
+  id                 String        @id @default(cuid())
+  campaign           Campaign      @relation(fields: [campaignId], references: [id])
+  campaignId         Int           @map("campaign_id")
+  requestedBy        User          @relation("PayoutRequester", fields: [requestedById], references: [id])
+  requestedById      String        @map("requested_by_id")
+
+  amount             Int
+  feeAmount          Int           @default(0) @map("fee_amount")
+  currency           String        @default("XOF")
+
+  providerCode       String        @map("provider_code")
+  destinationPhone   String        @map("destination_phone")
+  destinationName    String        @default("") @map("destination_name")
+
+  providerReference  String        @default("") @map("provider_reference")
+  failureReason      String        @default("") @map("failure_reason")
+  status             PayoutStatus  @default(pending)
+
+  createdAt          DateTime      @default(now()) @map("created_at")
+  updatedAt          DateTime      @updatedAt @map("updated_at")
+  completedAt        DateTime?     @map("completed_at")
+
+  @@index([campaignId, status])
+  @@map("payouts")
+}
+
+// ---------- SMS Notifications ----------
+enum SmsKind {
+  donation_received
+  donation_thanks
+  payout_sent
+  payout_failed
+  kyc_approved
+  kyc_rejected
+}
+
+enum SmsStatus {
+  queued
+  sent
+  failed
+  skipped
+}
+
+model SmsLog {
+  id            Int       @id @default(autoincrement())
+  kind          SmsKind
+  toNumber      String    @map("to_number")
+  body          String
+  dedupeKey     String    @unique @map("dedupe_key")   // évite les doublons sur webhook rejoué
+  status        SmsStatus @default(queued)
+  providerSid   String    @default("") @map("provider_sid")
+  error         String    @default("")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  sentAt        DateTime? @map("sent_at")
+
+  @@map("sms_logs")
+}

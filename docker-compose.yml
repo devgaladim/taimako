@@ -1,0 +1,59 @@
+# docker-compose.yml — développement local
+# Postgres + Redis + backend NestJS avec hot reload
+#
+# Usage :
+#   cp backend/.env.example backend/.env
+#   docker compose up --build
+#   docker compose exec api npx prisma migrate dev
+#   docker compose exec api npm run seed
+
+services:
+
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: taimako
+      POSTGRES_USER: taimako
+      POSTGRES_PASSWORD: taimako
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U taimako"]
+      interval: 10s
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_started }
+    environment:
+      NODE_ENV: development
+      PORT: 3000
+      PUBLIC_BASE_URL: http://localhost:3000
+      DATABASE_URL: postgresql://taimako:taimako@db:5432/taimako
+      DIRECT_URL:   postgresql://taimako:taimako@db:5432/taimako
+      REDIS_URL:    redis://redis:6379
+      JWT_SECRET: dev-jwt-secret-change-me
+      JWT_REFRESH_SECRET: dev-jwt-refresh-secret-change-me
+      SMS_PROVIDER: none
+      STORAGE_DRIVER: local
+    ports:
+      - "3000:3000"
+    volumes:
+      - uploads:/app/uploads
+
+volumes:
+  pgdata:
+  uploads:

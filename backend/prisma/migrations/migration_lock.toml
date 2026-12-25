@@ -1,0 +1,2 @@
+# Ne pas modifier : indique le type de base à Prisma Migrate
+provider = "postgresql"

@@ -1,0 +1,136 @@
+# Render Blueprint — Taimako Backend (NestJS + Docker)
+#
+# Déploie 2 services :
+#   - taimako-api    → l'API NestJS (Node 20 Alpine via Dockerfile)
+#   - taimako-keyval → Redis pour BullMQ (SMS async)
+#
+# La base Postgres est externalisée sur Neon (gratuite jusqu'à 0.5 Go, sans expiration).
+# → Créez d'abord votre projet Neon, copiez la connection string, puis :
+#     dashboard Render → New → Blueprint → Connect ce repo
+#     Renseignez les variables `sync: false` (DATABASE_URL, secrets Twilio, etc.)
+
+services:
+
+  # --- API NestJS ---
+  - type: web
+    name: taimako-api
+    runtime: docker
+    plan: free                                  # 0 $ — s'endort après 15 min d'inactivité, réveil ~30 s
+    region: frankfurt                           # meilleure latence vers l'Afrique de l'Ouest
+    branch: main
+    dockerfilePath: ./backend/Dockerfile        # chemins relatifs à la racine du dépôt
+    dockerContext: ./backend
+    healthCheckPath: /healthz
+    autoDeploy: true
+
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "3000"
+      - key: PUBLIC_BASE_URL
+        sync: false                             # https://taimako-api.onrender.com au 1er passage
+
+      # PostgreSQL Neon (externe)
+      - key: WEB_BASE_URL
+        value: https://taimako-web.onrender.com   # à corriger si Render attribue un autre nom
+      - key: DATABASE_URL
+        sync: false                             # Pooled : ...neon.tech/taimako?sslmode=require&pgbouncer=true
+      - key: DIRECT_URL
+        sync: false                             # Direct (pour Prisma Migrate) : ...neon.tech/taimako?sslmode=require
+
+      # Redis Render (broker BullMQ) — injecté automatiquement
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: taimako-keyval
+          property: connectionString
+
+      # JWT
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_REFRESH_SECRET
+        generateValue: true
+      - key: JWT_EXPIRES_IN
+        value: 1d
+      - key: JWT_REFRESH_EXPIRES_IN
+        value: 30d
+
+      # SMS : « none », « textbee » ou « twilio »
+      - key: SMS_PROVIDER
+        value: none                             # passer à textbee après avoir retiré les données de démo
+      - key: TEXTBEE_API_KEY
+        sync: false
+      - key: TEXTBEE_DEVICE_ID
+        sync: false
+
+      # Twilio (facultatif)
+      - key: TWILIO_ACCOUNT_SID
+        sync: false
+      - key: TWILIO_AUTH_TOKEN
+        sync: false
+      - key: TWILIO_FROM_NUMBER
+        sync: false
+
+      # Stockage S3 (Cloudflare R2 recommandé)
+      - key: STORAGE_DRIVER
+        value: s3
+      - key: S3_ENDPOINT
+        sync: false                             # https://xxxxx.r2.cloudflarestorage.com
+      - key: S3_REGION
+        value: auto
+      - key: S3_BUCKET
+        value: taimako-media
+      - key: S3_ACCESS_KEY_ID
+        sync: false
+      - key: S3_SECRET_ACCESS_KEY
+        sync: false
+      - key: S3_PUBLIC_URL
+        sync: false                             # https://pub-xxxxx.r2.dev
+
+      # Opérateurs Niger
+      - key: NITA_BASE_URL
+        value: https://api.nita.ne/v1
+      - key: NITA_API_KEY
+        sync: false
+      - key: NITA_API_SECRET
+        sync: false
+      - key: NITA_WEBHOOK_SECRET
+        sync: false
+      - key: AIRTEL_BASE_URL
+        value: https://openapi.airtel.africa
+      - key: AIRTEL_CLIENT_ID
+        sync: false
+      - key: AIRTEL_CLIENT_SECRET
+        sync: false
+      - key: AIRTEL_COUNTRY
+        value: NE
+      - key: AIRTEL_CURRENCY
+        value: XOF
+      - key: AIRTEL_WEBHOOK_SECRET
+        generateValue: true
+
+  # ---------- Version web (site statique, gratuit, sans mise en veille) ----------
+  - type: web
+    name: taimako-web
+    runtime: static
+    rootDir: mobile
+    buildCommand: npm ci && npx expo export --platform web
+    staticPublishPath: ./dist
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      - key: EXPO_PUBLIC_API_URL
+        value: https://taimako-api.onrender.com/api/v1
+    routes:
+      - type: rewrite                           # permet d'ouvrir directement /c/<identifiant>
+        source: /*
+        destination: /index.html
+
+  # --- Redis (BullMQ) ---
+  - type: keyvalue
+    name: taimako-keyval
+    plan: free                                  # 25 Mo largement suffisant pour les SMS
+    region: frankfurt
+    maxmemoryPolicy: noeviction                 # requis par BullMQ
+    ipAllowList: []                             # accès interne uniquement

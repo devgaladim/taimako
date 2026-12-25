@@ -1,0 +1,27 @@
+# Node
+node_modules/
+dist/
+build/
+coverage/
+*.log
+npm-debug.log*
+
+# Env
+.env
+.env.local
+.env.*.local
+
+# Prisma
+prisma/*.db
+prisma/*.db-journal
+
+# Uploads (dev local)
+uploads/
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+*.swp
+.expo/
+dist/
